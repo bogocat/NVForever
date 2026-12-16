@@ -1905,6 +1905,7 @@ fn shape_material_inner(props: &Props, mesh: &mut Mesh, textures: &mut impl Text
         }
         material.extension.legacy = Some(legacy);
     }
+    crate::nif_material::ps1_simplify_nif(&mut material);
     (material, missing)
 }
 
