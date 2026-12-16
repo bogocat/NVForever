@@ -1,0 +1,14 @@
+[[scenario]]
+name = "ps1-look"
+source = "gaming#27, local native Linux parity track: PS1 texture size enables simplified materials and a low internal render scale while the HUD stays at display resolution"
+areas = ["graphics"]
+paths = ["engine/nvforever/src/ps1_style.rs", "engine/nvforever/src/ps1_scale.wgsl", "engine/nvforever/src/texture_size.rs", "engine/nvf-assets/src/texture.rs", "engine/nvf-assets/src/nif_material.rs", "engine/nvforever/src/upscaler*"]
+env = { NVF_TEXTURE_SIZE = "PS1", NVF_PLAY_TEST_SCRIPT_MENUS = "0.3" }
+args = ["--cell", "Goodsprings", "--play", "--size", "1920x1080", "--upscaler", "bilinear", "--upscaler-quality", "ultra-performance", "--no-voice", "--no-lodgen"]
+run_seconds = 15
+expect = [
+  { text = "texture size: PS1 (four largest mip levels left out; 16-texel floor) (keep player detail: true; ps1 shading: true)", label = "PS1 textures and simplified materials active" },
+  { text = "bilinear upscaling active: Ultra Performance 384x216 -> 1920x1080", label = "default PS1 render scale at 1080p output" },
+]
+forbid = ["Shader validation error", "Validation Error", "Caught rendering error", "DeviceLost"]
+note = "Focused local smoke scenario for the desktop PS1 feature layer."
