@@ -574,6 +574,11 @@ mod shared_table_tests {
         ("mesh-terrain-blend", "Graphics"),
         ("occlusion-culling", "Graphics"),
         ("texture-size", "Graphics"),
+        ("ps1-player-detail", "Graphics"),
+        ("ps1-render-scale", "Graphics"),
+        ("ps1-upscale", "Graphics"),
+        ("ps1-dither", "Graphics"),
+        ("ps1-scanlines", "Graphics"),
         ("texture-streaming", "Graphics"),
         ("full-detail", "Graphics"),
         ("distant-objects", "Graphics"),
@@ -601,6 +606,7 @@ mod shared_table_tests {
         ("water-effects", "Graphics"),
         ("water-mirror", "Graphics"),
         ("quality", "Graphics"),
+        ("performance-preset", "Graphics"),
         // Adaptive quality (nvforever quality_governor.rs).
         ("adaptive-quality", "Graphics"),
         ("volume-master", "Sound"),
@@ -1005,7 +1011,7 @@ mod shared_table_tests {
         assert_eq!(at("terrain-parallax"), "Graphics > Detail and Distance", "after terrain anti-tiling (#3322)");
         assert_eq!(at("texture-streaming"), "Graphics > Detail and Distance", "beside Texture size");
         let after = |k: &str| list[l.ordered_settings().skip_while(|&i| list[i].key != k).nth(1).unwrap()].key;
-        assert_eq!(after("texture-size"), "texture-streaming", "right after Texture size");
+        assert_eq!(after("texture-size"), "ps1-player-detail", "Keep player detail follows Texture size");
         assert_eq!(nvf_settings_layout::needs("terrain-parallax").iter().map(|r| r.parent).collect::<Vec<_>>(), ["authored-materials"], "it draws the authored height maps (#3322)");
         for key in ["terrain-parallax", "terrain-parallax-depth", "terrain-parallax-contrast"] {
             assert!(!needs(key).iter().any(|r| r.parent == "terrain-anti-tiling"), "{key}: not greyed under anti-tiling: the march runs over its taps (#7343; #5135 greyed it)");

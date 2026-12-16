@@ -1205,6 +1205,10 @@ pub(crate) fn blur_pass(
     mut ctx: RenderContext,
 ) {
     let (target, index, grade, ids, prepass, main_depth, upscaled) = view.into_inner();
+    // The local PS1 look intentionally skips motion blur, depth of field and lens bokeh.
+    if crate::texture_size::ps1_shading() {
+        return;
+    }
     let (smear, bokeh, blur) = blur_passes_wanted(grade);
     if !(smear || bokeh || blur) || crate::ssao::depth_multisampled(prepass) != Some(ids.1) || !crate::ssao::format_matches(target, ids.2) {
         return;

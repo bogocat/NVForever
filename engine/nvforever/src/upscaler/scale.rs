@@ -108,7 +108,10 @@ pub(crate) fn bilinear_policy(quality: crate::upscaler::UpscaleQuality, output: 
     if output.min_element() == 0 || output.max_element() > limits.max_texture_dimension_2d {
         return None;
     }
-    let render_size = quality.render_size(output).min(output);
+    let render_size = match crate::texture_size::render_div() {
+        Some(div) => UVec2::new((output.x / div).max(64).min(output.x), (output.y / div).max(64).min(output.y)),
+        None => quality.render_size(output).min(output),
+    };
     (render_size != output).then_some(Policy { render_size, jitter_phases: 0, mip_bias: 0.0 })
 }
 
@@ -137,7 +140,11 @@ pub(crate) fn scale_pass(
     let Some(common) = &shared.0 else { return };
     let device = device.wgpu_device();
     let encoder = ctx.command_encoder();
-    common.fallback(device, encoder, prepared, target);
+    if crate::texture_size::ps1_shading() {
+        common.fallback_styled(device, encoder, prepared, target, crate::ps1_style::style());
+    } else {
+        common.fallback(device, encoder, prepared, target);
+    }
     if let Some(depth) = prepass.and_then(|prepass| prepass.depth.as_ref()) {
         common.expand_depth(device, encoder, prepared, &depth.texture.texture);
     }

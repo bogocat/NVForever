@@ -1664,7 +1664,15 @@ impl TerrainCtx<'_, '_, '_> {
         }
         let mut textures = textures.into_iter();
         let mut next = || textures.next().map_or((None, None), |(d, n)| (Some(d), n));
-        let ((diffuse0, normal0), (diffuse1, normal1), (diffuse2, normal2), (diffuse3, normal3), (diffuse4, normal4), (diffuse5, normal5)) = (next(), next(), next(), next(), next(), next());
+        let ((diffuse0, mut normal0), (diffuse1, mut normal1), (diffuse2, mut normal2), (diffuse3, mut normal3), (diffuse4, mut normal4), (diffuse5, mut normal5)) = (next(), next(), next(), next(), next(), next());
+        if nvf_assets::nif_material::ps1_shading() {
+            normal0 = None;
+            normal1 = None;
+            normal2 = None;
+            normal3 = None;
+            normal4 = None;
+            normal5 = None;
+        }
         // The layers' authored height maps in their order (module notes, "Parallax"); none
         // while the run's Authored materials state is off. The base's likewise (#3846). One
         // without an authored set may have a height in its diffuse's alpha ("Heights
@@ -1765,7 +1773,7 @@ fn layer_height_slots(layers: Vec<Option<(Handle<Image>, f32)>>) -> ([Option<Han
 /// Anti-tiling's surface set-up (nvf_assets terrain_pbr.wesl) reads exactly what this holds:
 /// the colour, the diffuse texture, the normal map and scalar values (the contract test).
 fn surface_material(image: Option<Handle<Image>>, normal: Option<Handle<Image>>) -> StandardMaterial {
-    StandardMaterial {
+    let mut m = StandardMaterial {
         base_color: if image.is_some() { Color::WHITE } else { Color::srgb(0.45, 0.42, 0.38) },
         base_color_texture: image,
         normal_map_texture: normal,
@@ -1776,7 +1784,11 @@ fn surface_material(image: Option<Handle<Image>>, normal: Option<Handle<Image>>)
         perceptual_roughness: nvf_assets::nif_surface_blend::LAND_PERCEPTUAL_ROUGHNESS,
         reflectance: nvf_assets::nif_surface_blend::LAND_REFLECTANCE,
         ..default()
+    };
+    if nvf_assets::nif_material::ps1_shading() {
+        nvf_assets::nif_material::ps1_simplify_base(&mut m);
     }
+    m
 }
 
 /// A landscape NIF material (a quadrant's base or a layer drawn on its own): `base` with
@@ -1786,6 +1798,7 @@ fn terrain_nif_material(base: StandardMaterial, repeat: f32, anti_tiling: bool) 
     let mut m = nif_material(base);
     m.extension.terrain_repeat = repeat;
     m.extension.anti_tiling = anti_tiling;
+    nvf_assets::nif_material::ps1_simplify_nif(&mut m);
     m
 }
 

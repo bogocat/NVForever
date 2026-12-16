@@ -235,6 +235,8 @@ pub fn register(app: &mut App) {
     }
     // The Quality and Enhanced effects rows over the rows above (#1966).
     crate::quality::register(app, GROUP_GRAPHICS);
+    // Local prototype: named performance presets from <home>/presets/*.json.
+    crate::perf_presets::register(app);
     // Adaptive quality (quality_governor.rs): off by default, not a
     // benchmark's (`BENCHMARK_ABSENT`).
     crate::quality_governor::register(app, GROUP_GRAPHICS);
@@ -964,9 +966,21 @@ fn frame_cap_chosen(w: &World) -> String {
     frame_cap_names()[frame_pace::CAPS.iter().position(|&c| c == cap).unwrap_or(0)].clone()
 }
 
-/// The limit `text` names (or an older slider's part stands for).
+/// The limit `text` names (or an older slider's part stands for). The old six-choice
+/// slider's exact fractions [0.0, 0.2, 0.4, 0.6, 0.8, 1.0] keep their former limits even
+/// though 40 was added between 30 and 60 (`0.4` was 60; the new 40 is `0.33`).
 fn take_frame_cap(w: &mut World, text: &str) -> bool {
-    match nvf_play::settings::choice_of(text, &frame_cap_names(), |v| choice_index(v, frame_pace::CAPS.len())) {
+    let t = text.trim();
+    if let Ok(v) = t.parse::<f32>() {
+        if v.is_finite() {
+            const LEGACY: [(f32, u32); 6] = [(0.0, 0), (0.2, 30), (0.4, 60), (0.6, 90), (0.8, 120), (1.0, 144)];
+            if let Some(&(_, cap)) = LEGACY.iter().find(|(part, _)| (v - *part).abs() < 0.005) {
+                w.resource_mut::<FramePace>().cap = cap;
+                return true;
+            }
+        }
+    }
+    match nvf_play::settings::choice_of(t, &frame_cap_names(), |v| choice_index(v, frame_pace::CAPS.len())) {
         Some(i) => {
             w.resource_mut::<FramePace>().cap = frame_pace::CAPS[i];
             true
@@ -2140,6 +2154,8 @@ fn register_graphics_rows(app: &mut App, frame_generation: bool) {
     crate::rt_settings::add_rows(app, GROUP_GRAPHICS);
     // Texture size (#3780; texture_size.rs): read once at the start too.
     crate::texture_size::add_row(app, GROUP_GRAPHICS);
+    // Local PS1 style rows: render scale, upscale filter, dither and scanlines.
+    crate::ps1_style::add_rows(app, GROUP_GRAPHICS);
     // World decal limit (#3776; decals.rs).
     crate::decals::add_row(app, GROUP_GRAPHICS);
     // #5135: eye adaptation runs under the run's Physical lighting even with the light glow

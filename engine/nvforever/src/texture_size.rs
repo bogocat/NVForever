@@ -26,16 +26,71 @@ pub const KEY: &str = "texture-size";
 pub const LABEL: &str = "Texture size";
 
 /// The row's note (at most 200 characters, settings-page.md §0 rule 7).
-pub const NOTE: &str = "Half or Quarter: world textures load smaller and use less video memory. Menus keep full size. Takes effect at the next start.";
+pub const NOTE: &str = "Half, Quarter or PS1: world textures load smaller (PS1 keeps a 16-texel side). Menus keep full size; PS1 can keep the player, arms and weapons. Takes effect at the next start.";
+
+/// The row's key for keeping the player's arms, weapons and characters full size under PS1.
+pub const KEEP_KEY: &str = "ps1-player-detail";
+pub const KEEP_LABEL: &str = "Keep player detail (PS1)";
+pub const KEEP_NOTE: &str = "With PS1 texture size, keep the player, arms, weapons and characters at full texture size while the world gets PS1 textures. Takes effect at the next start.";
 
 /// The test aid that overrides the saved row for a run (a choice's name, or `0`, `1`, `2`).
 pub const ENV: &str = "NVF_TEXTURE_SIZE";
 
-/// The choices; a choice's place is the number of mip levels left out.
-pub const CHOICES: [&str; 3] = ["Full", "Half", "Quarter"];
+/// The choices; a choice's place maps to the number of mip levels left out: Full 0, Half 1,
+/// Quarter 2, PS1 4.
+pub const CHOICES: [&str; 4] = ["Full", "Half", "Quarter", "PS1"];
 
 /// The run's size (module notes), decided once: the mip levels left out.
 static RUN: OnceLock<u8> = OnceLock::new();
+
+/// The run's keep-player flag, decided with the run's size.
+static KEEP: OnceLock<bool> = OnceLock::new();
+
+fn place_skip(place: u8) -> u8 {
+    match place {
+        1 => 1,
+        2 => 2,
+        3 => 4,
+        _ => 0,
+    }
+}
+
+fn parse_bool(text: &str) -> Option<bool> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "1" | "on" | "true" | "yes" => Some(true),
+        "0" | "off" | "false" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether PS1 texture size keeps the player, arms, weapons and characters full size.
+pub fn keep_player_detail() -> bool {
+    *KEEP.get_or_init(|| {
+        crate::settings::stored_at_start(KEEP_KEY).and_then(|v| parse_bool(&v)).unwrap_or(true)
+    })
+}
+
+/// Local PS1 look: PS1 texture size (or NVF_DIAG_PS1_SHADING) turns on simplified diffuse
+/// shading and a lower internal render scale. `NVF_DIAG_PS1_SHADING=0/1` overrides.
+pub fn ps1_shading() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("NVF_DIAG_PS1_SHADING").ok().and_then(|v| parse_bool(&v)).unwrap_or_else(|| wanted(true) == 4)
+    })
+}
+
+/// The internal render-scale divisor for PS1 look (live from `ps1-render-scale`:
+/// 6 = 320x180, 5 = 384x216, 4 = 480x270). `NVF_DIAG_RENDER_DIV=2..8` overrides.
+pub fn render_div() -> Option<u32> {
+    if let Ok(v) = std::env::var("NVF_DIAG_RENDER_DIV") {
+        if let Ok(n) = v.trim().parse::<u32>() {
+            if (2..=8).contains(&n) {
+                return Some(n);
+            }
+        }
+    }
+    ps1_shading().then(crate::ps1_style::render_div)
+}
 
 fn names() -> Vec<String> {
     CHOICES.map(String::from).to_vec()
@@ -43,7 +98,7 @@ fn names() -> Vec<String> {
 
 /// A choice's place from its name (any case) or its number.
 fn parse(text: &str) -> Option<u8> {
-    nvf_play::settings::choice_of(text, &names(), |v| v.round().clamp(0.0, 2.0) as usize).map(|i| i as u8)
+    nvf_play::settings::choice_of(text, &names(), |v| v.round().clamp(0.0, 3.0) as usize).map(|i| i as u8)
 }
 
 /// [`wanted`]'s rule: the test aid first, then the saved row, then the platform default
@@ -61,10 +116,12 @@ fn decide(aid: Option<&str>, stored: Option<u8>) -> u8 {
 /// saved row (only for a `--play` run, `read_ini`, as for Occlusion culling), else none.
 /// Decided at the first call.
 pub fn wanted(read_ini: bool) -> u8 {
-    *RUN.get_or_init(|| {
+    let place = *RUN.get_or_init(|| {
         let stored = if read_ini { crate::settings::stored_at_start(KEY).and_then(|v| parse(&v)) } else { None };
         decide(std::env::var(ENV).ok().as_deref(), stored)
-    })
+    });
+    let _ = keep_player_detail();
+    place_skip(place)
 }
 
 /// The start's log line for a size.
@@ -72,7 +129,8 @@ pub fn describe(skip: u8) -> &'static str {
     match skip {
         0 => "Full",
         1 => "Half (largest mip level left out)",
-        _ => "Quarter (two largest mip levels left out)",
+        2 => "Quarter (two largest mip levels left out)",
+        _ => "PS1 (four largest mip levels left out; 16-texel floor)",
     }
 }
 
@@ -81,7 +139,7 @@ pub fn describe(skip: u8) -> &'static str {
 pub struct TextureSizeRow(pub u8);
 
 fn chosen(w: &World) -> String {
-    CHOICES[usize::from(w.resource::<TextureSizeRow>().0.min(2))].to_string()
+    CHOICES[usize::from(w.resource::<TextureSizeRow>().0.min(3))].to_string()
 }
 
 fn take(w: &mut World, text: &str) -> bool {
@@ -102,6 +160,23 @@ pub fn add_row(app: &mut App, group: &'static str) {
     );
     // Read once at the start ([`wanted`]): the row keeps the next start's choice.
     nvf_play::settings::set_applies_at_start(app, KEY);
+    nvf_play::settings::add_setting(
+        app,
+        nvf_play::settings::Setting {
+            key: KEEP_KEY,
+            group,
+            label: KEEP_LABEL,
+            note: KEEP_NOTE,
+            switches: "",
+            get: |_| keep_player_detail(),
+            set: |_, on| {
+                let _ = KEEP.set(on);
+                nvf_assets::texture::set_keep_player_textures(on);
+            },
+            slider: None,
+        },
+    );
+    nvf_play::settings::set_applies_at_start(app, KEEP_KEY);
 }
 
 #[cfg(test)]

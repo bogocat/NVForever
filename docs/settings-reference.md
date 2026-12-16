@@ -1717,6 +1717,42 @@ The combat controls are the tab's own rows (above); after Block stands how aimin
 - More: docs/spec-notes/quality-presets.md
 - Registered in `engine/nvforever/src/quality.rs`
 
+### `performance-preset`: Performance preset
+
+- On the page: Applies a named bundle of Graphics and Display rows from a JSON file in
+  the NVForever home's `presets` folder. Most rows apply at once; Texture size takes
+  effect at the next start. Custom means no named bundle is selected.
+- In full: [design: local Linux parity track, gaming#27] Each `*.json` file has a `name`
+  and a `values` object of setting keys and values. Unknown keys and greyed rows are
+  skipped and logged. The individual rows remain the source of truth at the next start.
+- Registered in `engine/nvforever/src/perf_presets.rs`
+
+## Graphics › PS1 look
+
+### `ps1-render-scale`: PS1 render scale
+
+- On the page: The internal 3D resolution for the PS1 look: 320x180, 384x216 or 480x270.
+  The HUD stays at display resolution.
+- Registered in `engine/nvforever/src/ps1_style.rs`
+
+### `ps1-upscale`: PS1 upscale filter
+
+- On the page: How the low-resolution 3D picture is stretched: Bilinear, Nearest or Sharp.
+  Used with the Bilinear upscaler in the local PS1 look.
+- Registered in `engine/nvforever/src/ps1_style.rs`
+
+### `ps1-dither`: PS1 dither
+
+- On the page: Reduces the 3D picture to 15-bit colour with a 4 x 4 ordered dither. The
+  HUD is not dithered.
+- Registered in `engine/nvforever/src/ps1_style.rs`
+
+### `ps1-scanlines`: PS1 scanlines
+
+- On the page: Draws a subtle dark scanline per rendered row on the 3D picture. The HUD
+  stays sharp.
+- Registered in `engine/nvforever/src/ps1_style.rs`
+
 ## Graphics › Shadows
 
 ### `sun-shadows`: Sun shadows
@@ -2319,18 +2355,26 @@ graphics preset leaves the switch off. Enhanced turns it on.
 
 ### `texture-size`: Texture size
 
-- On the page: Half or Quarter: world textures load smaller and use less video memory. Menus
-  keep full size. Takes effect at the next start.
-- In full: [design, #3780] A list: Full (the default on desktop; Android defaults to Half
-  `[design, #7981]`), Half, Quarter. Half and Quarter leave
+- On the page: Half, Quarter or PS1: world textures load smaller and use less video memory.
+  Menus keep full size. PS1 can keep player textures. Takes effect at the next start.
+- In full: [design, #3780; PS1 is a local Linux parity addition, gaming#27] A list: Full
+  (the default on desktop; Android defaults to Half `[design, #7981]`), Half, Quarter, PS1.
+  Half and Quarter leave
   the largest one or two mip levels of each world texture out as it loads, never below 64
   texels on the longer side nor fewer than 3 levels; a block-compressed texture keeps a
   largest level whose sides are multiples of 4. Interface pictures (those in an `interface`
   folder: the main menu, the base game's loading screens, the credits), fonts and cube maps
   keep every level; distant (LOD) textures read from files are cut like the others. Read once
-  at the start, so a change applies at the next start. No quality preset sets it. Kept in the INI as `Full`, `Half` or `Quarter`. The test aid
-  `NVF_TEXTURE_SIZE` (a choice's name, or 0, 1, 2) overrides the saved row for a run. The
-  original's `iTexMipMapSkip` is not read.
+  at the start, so a change applies at the next start. No quality preset sets it. Kept in the INI as `Full`, `Half`, `Quarter` or `PS1`. The test aid
+  `NVF_TEXTURE_SIZE` (a choice's name, or 0, 1, 2, 3) overrides the saved row for a run.
+  PS1 leaves out four mip levels with a 16-texel floor and enables the local simplified
+  diffuse/vertex-lit look and internal render scale. The original's `iTexMipMapSkip` is not read.
+- Registered in `engine/nvforever/src/texture_size.rs`
+
+### `ps1-player-detail`: Keep player detail (PS1)
+
+- On the page: With PS1 texture size, keep the player, arms, weapons and characters at full
+  texture size while the world gets PS1 textures. Takes effect at the next start.
 - Registered in `engine/nvforever/src/texture_size.rs`
 
 ### `texture-streaming`: Texture streaming

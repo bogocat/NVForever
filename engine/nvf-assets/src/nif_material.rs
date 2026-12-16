@@ -1721,6 +1721,54 @@ pub fn nif_material(base: StandardMaterial) -> NifMaterial {
     NifMaterial { base, extension: NifSurface::default() }
 }
 
+/// Local diagnostic hook: PS1-style simplified shading (diffuse/vertex light only, no
+/// normal maps, specular, environment maps, PBR textures). Set once at startup by nvforever
+/// from the PS1 look (or NVF_DIAG_PS1_SHADING).
+static PS1_SHADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_ps1_shading(on: bool) {
+    PS1_SHADING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn ps1_shading() -> bool {
+    PS1_SHADING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Strip PBR-only detail from a StandardMaterial: keep base colour, alpha and constant
+/// emissive, force matte dielectric diffuse lighting.
+pub fn ps1_simplify_base(base: &mut StandardMaterial) {
+    base.normal_map_texture = None;
+    base.specular_texture = None;
+    base.metallic_roughness_texture = None;
+    base.occlusion_texture = None;
+    base.emissive_texture = None;
+    base.depth_map = None;
+    base.clearcoat = 0.0;
+    base.clearcoat_perceptual_roughness = 0.0;
+    base.anisotropy_strength = 0.0;
+    base.metallic = 0.0;
+    base.perceptual_roughness = 1.0;
+    base.reflectance = 0.0;
+}
+
+/// Strip a NifMaterial down to PS1 diffuse/vertex-lit shading.
+pub fn ps1_simplify_nif(m: &mut NifMaterial) {
+    if !ps1_shading() {
+        return;
+    }
+    ps1_simplify_base(&mut m.base);
+    m.extension.env = Vec4::ZERO;
+    m.extension.env_how = Vec4::ZERO;
+    m.extension.env_cube = None;
+    m.extension.env_mask = None;
+    m.extension.skin = false;
+    m.extension.eye = false;
+    m.extension.hair = false;
+    m.extension.outfit_kind = 0.0;
+    m.extension.anti_tiling = false;
+    m.extension.lod_terrain = false;
+}
+
 /// View-angle falloff as stored in BSShaderNoLightingProperty: start angle and stop
 /// angle (cosines), start opacity and stop opacity [documented: nif.xml].
 #[derive(Debug, Clone, Copy, PartialEq)]

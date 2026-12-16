@@ -487,7 +487,18 @@ pub(crate) fn fullscreen_pipeline(
     entry: &str,
     colors: &[(wgpu::TextureFormat, wgpu::ColorWrites)],
 ) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(source)) });
+    fullscreen_pipeline_cow(device, label, Cow::Borrowed(source), layout, entry, colors)
+}
+
+fn fullscreen_pipeline_cow(
+    device: &wgpu::Device,
+    label: &str,
+    source: Cow<'static, str>,
+    layout: &wgpu::BindGroupLayout,
+    entry: &str,
+    colors: &[(wgpu::TextureFormat, wgpu::ColorWrites)],
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(source) });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &[Some(layout)], immediate_size: 0 });
     let targets: Vec<_> = colors.iter().map(|&(format, write_mask)| Some(wgpu::ColorTargetState { format, blend: None, write_mask })).collect();
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -509,6 +520,8 @@ pub(crate) struct Pipelines {
     expand_depth: wgpu::RenderPipeline,
     depth_as_color: wgpu::RenderPipeline,
     fallback: wgpu::RenderPipeline,
+    /// PS1 style fallback variants, indexed mode*4 + dither*2 + scanlines.
+    styled: Vec<wgpu::RenderPipeline>,
     alpha: wgpu::RenderPipeline,
     /// Linear filtering.
     pub(crate) sampler: wgpu::Sampler,
@@ -532,11 +545,23 @@ impl Pipelines {
         ] });
         let rgba = [(wgpu::TextureFormat::Rgba16Float, wgpu::ColorWrites::ALL)];
         let alpha = [(wgpu::TextureFormat::Rgba16Float, wgpu::ColorWrites::ALPHA)];
+        const PS1_SHADER: &str = include_str!("../ps1_scale.wgsl");
+        let mut styled = Vec::with_capacity(12);
+        for mode in 0..3u8 {
+            for dither in 0..2u8 {
+                for scanlines in 0..2u8 {
+                    let source = format!("const PS1_MODE: u32 = {mode}u;\nconst PS1_DITHER: u32 = {dither}u;\nconst PS1_SCANLINES: u32 = {scanlines}u;\n{PS1_SHADER}");
+                    let label = format!("ps1_scale_m{mode}_d{dither}_s{scanlines}");
+                    styled.push(fullscreen_pipeline_cow(device, &label, Cow::Owned(source), &fallback_layout, "fragment", &rgba));
+                }
+            }
+        }
         Self {
             prepare_depth: fullscreen_pipeline(device, "fsr_prepare_depth", include_str!("../fsr_depth.wgsl"), &depth_layout, "prepare_depth", &[]),
             expand_depth: fullscreen_pipeline(device, "fsr_expand_depth", include_str!("../fsr_depth.wgsl"), &depth_layout, "expand_depth", &[]),
             depth_as_color: fullscreen_pipeline(device, "fsr_depth_as_color", include_str!("../fsr_depth.wgsl"), &depth_layout, "depth_as_color", &[(wgpu::TextureFormat::R32Float, wgpu::ColorWrites::ALL)]),
             fallback: fullscreen_pipeline(device, "fsr_spatial_fallback", include_str!("../fsr_fallback.wgsl"), &fallback_layout, "fragment", &rgba),
+            styled,
             alpha: fullscreen_pipeline(device, "fsr_restore_alpha", include_str!("../fsr_fallback.wgsl"), &fallback_layout, "alpha", &alpha),
             sampler: device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..default() }),
             depth_layout, fallback_layout,
@@ -626,6 +651,22 @@ impl Pipelines {
             depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
         });
         pass.set_pipeline(&self.fallback);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// PS1 styled fallback: mode 0 Bilinear, 1 Sharp, 2 Nearest; dither/scanline post in the
+    /// same fullscreen pass (`ps1_scale.wgsl`). Same layout and bind group as [`Self::fallback`].
+    pub(crate) fn fallback_styled(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, prepared: &PreparedUpscale, target: &ViewTarget, style: crate::ps1_style::Style) {
+        let index = usize::from(style.mode.min(2)) * 4 + usize::from(style.dither) * 2 + usize::from(style.scanlines);
+        let Some(pipeline) = self.styled.get(index) else { return };
+        let post = target.post_process_write();
+        let group = self.fallback_group(device, "fsr_fallback_group", prepared, post.source);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ps1_styled_fallback"), color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: post.destination, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })],
+            depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
     }

@@ -607,9 +607,20 @@ pub fn set_anisotropy(clamp: u16) {
 /// are never uploaded, so the texture takes a quarter or a sixteenth of the video memory]
 static MIP_SKIP: AtomicU8 = AtomicU8::new(0);
 
-/// Set how many of the largest mip levels textures made from now on leave out (0, 1 or 2).
+/// Keep the player's arms, weapons and character textures at full size in PS1 texture size
+/// (`keeps_full_size`), true by default.
+static KEEP_PLAYER_TEXTURES: AtomicBool = AtomicBool::new(true);
+
+/// Set whether the player's arms, weapons and character textures stay full size while the
+/// world's textures are cut (`PS1` texture size).
+pub fn set_keep_player_textures(on: bool) {
+    KEEP_PLAYER_TEXTURES.store(on, Ordering::Relaxed);
+}
+
+/// Set how many of the largest mip levels textures made from now on leave out (0, 1, 2 or 4:
+/// Full, Half, Quarter, PS1).
 pub fn set_mip_skip(skip: u8) {
-    MIP_SKIP.store(skip.min(2), Ordering::Relaxed);
+    MIP_SKIP.store(if skip == 4 { 4 } else { skip.min(2) }, Ordering::Relaxed);
 }
 
 /// How many of the largest mip levels textures made from now on leave out ([`set_mip_skip`]).
@@ -760,9 +771,11 @@ fn skip_levels(width: u32, height: u32, levels: u32, requested: u8, blocks: bool
         let (w, h) = (width >> skip, height >> skip);
         w < 4 || h < 4 || !w.is_multiple_of(4) || !h.is_multiple_of(4)
     };
-    let mut skip = u32::from(requested.min(2));
+    // PS1 (4) cuts to a 16-texel longer side, the rest keep the 64-texel floor.
+    let min_side = if requested >= 4 { 16 } else { MIP_SKIP_MIN_SIDE };
+    let mut skip = u32::from(if requested == 4 { 4 } else { requested.min(2) });
     while skip > 0
-        && (levels.saturating_sub(skip) < MIP_SKIP_MIN_LEVELS || (width.max(height) >> skip) < MIP_SKIP_MIN_SIDE || (blocks && off_grid(skip)))
+        && (levels.saturating_sub(skip) < MIP_SKIP_MIN_LEVELS || (width.max(height) >> skip) < min_side || (blocks && off_grid(skip)))
     {
         skip -= 1;
     }
@@ -1352,7 +1365,20 @@ fn read_levels(data: &GameData, file: &str, usage: TextureUsage, bc_supported: b
 /// game's loading-screen pictures lie in such folders, docs/spec-notes/loading-screens.md;
 /// a mod's loading screen named elsewhere is cut like a world texture]
 fn keeps_full_size(path: &str) -> bool {
-    path.contains("\\interface\\")
+    if path.contains("\\interface\\") {
+        return true;
+    }
+    if KEEP_PLAYER_TEXTURES.load(Ordering::Relaxed) {
+        let lower = path.to_ascii_lowercase().replace('/', "\\");
+        if is_first_person_texture(path)
+            || lower.contains("\\weapons\\")
+            || lower.contains("\\armor\\")
+            || lower.contains("\\characters\\")
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Build a cube-map GPU image from DDS bytes: the six faces in the file's order (+X, -X,
@@ -4270,7 +4296,9 @@ mod mip_skip_tests {
         assert_eq!(skip_levels(1024, 1024, 11, 0, false), 0);
         assert_eq!(skip_levels(1024, 1024, 11, 1, false), 1);
         assert_eq!(skip_levels(1024, 1024, 11, 2, false), 2);
-        assert_eq!(skip_levels(1024, 1024, 11, 9, false), 2, "never more than a quarter");
+        assert_eq!(skip_levels(1024, 1024, 11, 9, false), 2, "never more than a quarter outside PS1");
+        assert_eq!(skip_levels(1024, 1024, 11, 4, false), 4, "PS1 skips four levels");
+        assert_eq!(skip_levels(128, 128, 8, 4, false), 3, "PS1 keeps a 16-texel side");
         assert_eq!(skip_levels(128, 128, 8, 2, false), 1, "64 is the smallest new side");
         assert_eq!(skip_levels(64, 64, 7, 2, false), 0);
         assert_eq!(skip_levels(1024, 16, 11, 2, false), 2, "the longer side counts");

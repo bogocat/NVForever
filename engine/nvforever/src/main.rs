@@ -42,6 +42,7 @@ mod quality_governor;
 mod gpu_choice;
 mod gpu_occlusion;
 mod texture_size;
+mod ps1_style;
 // What macOS and iPadOS share (MetalFX) and iPad's UIKit input (apple/).
 #[cfg(apple_metal)]
 mod apple;
@@ -284,6 +285,7 @@ mod player_body;
 mod stealth_field;
 mod stray_commands;
 mod post;
+mod perf_presets;
 mod quality;
 mod quality_probe;
 mod particles;
@@ -2643,7 +2645,10 @@ fn run_with_args(line: Vec<String>) -> AppExit {
     // The Texture size row (#3780), before any texture is loaded: read once at the start.
     let mip_skip = texture_size::wanted(start_given.is_some());
     nvf_assets::texture::set_mip_skip(mip_skip);
-    app.add_systems(Startup, move || info!("texture size: {}", texture_size::describe(mip_skip)));
+    nvf_assets::texture::set_keep_player_textures(texture_size::keep_player_detail());
+    let ps1_shading = texture_size::ps1_shading();
+    nvf_assets::nif_material::set_ps1_shading(ps1_shading);
+    app.add_systems(Startup, move || info!("texture size: {} (keep player detail: {}; ps1 shading: {})", texture_size::describe(mip_skip), texture_size::keep_player_detail(), ps1_shading));
     // The screen-space skin pass's developer aid (`NVF_SSSS=0`, only in a build with the aids).
     nvf_assets::authored::set_screen_sss_off(nvf_assets::authored::screen_sss_env_off(dev_aids::var(nvf_assets::authored::SCREEN_SSS_ENV).as_deref()));
     // The additive shapes' check of the frame copy they read (`NVF_ADD_DISPLAY=copy|linear`,
