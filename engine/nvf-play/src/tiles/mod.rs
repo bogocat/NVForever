@@ -190,7 +190,15 @@ impl MenuFiles<'_, '_> {
             // And while the start menu's Mods page is up (`mods`): MCM's window centres
             // itself by `screen()` [observed: menu-xml.md §10.1].
             let mods_page = self.menus.as_ref().is_some_and(|m| m.start) && self.paused.as_deref().zip(self.page.as_deref()).is_some_and(|(p, pg)| crate::pause::mods_open(p, pg));
-            let units = self.menus.as_ref().is_some_and(|m| interface_screen(**m)) || game.ui_vats || mods_page;
+            // T15a's interface units are for the menus as they are drawn, not for the whole
+            // run: [`interface_screen_open`] asks whether one of those menus is up now.
+            let units = interface_screen_open(
+                self.menus.as_deref().copied().unwrap_or_default(),
+                game,
+                self.paused.as_ref().is_some_and(|p| p.0),
+                self.main_menu.as_ref().is_some_and(|m| m.open),
+            ) || game.ui_vats
+                || mods_page;
             if game.ui_vats {
                 write_screen_scaled(&mut game.ui_tree, window.width(), window.height(), crate::interface::menu_scale());
             } else if units {
@@ -244,6 +252,21 @@ pub fn interface_screen(menus: vanilla::TileMenus) -> bool {
         return true;
     }
     menus.message || menus.quantity || menus.sleep_wait || menus.tutorial || menus.container || menus.barter || menus.recipe || menus.traits || menus.tags || menus.stats || menus.dialog || menus.inventory || menus.map
+}
+
+/// Whether [`interface_screen`]'s units are wanted now: one of the menus it covers is up
+/// (`game.menu`, the dialogue, the quantity prompt, a load), or the pause menu or main menu
+/// is (`paused`, `main_menu_open`: their pieces and mod tiles are laid out in interface
+/// units too). The switches alone stay on all through play whenever any menu draws from its
+/// file (the Pip-Boy's by default; `ContainerMenu`, `BarterMenu` and `DialogMenu` are
+/// auto-enabled when a mod replaces them), which held `screen()` in interface units while
+/// the HUD's mod tiles are drawn in the HUD's own scaled units (`draw::hud`, at the HUD
+/// scale): a mod HUD tile that centres itself by `screen()` then landed at the UI scale
+/// of the view's middle, not on it — JAM's JDC crosshair at 35 % of the screen with
+/// `ui-scale=70%` [observed: a 2560x1440 screenshot, the cross at (895.5, 503.5) px =
+/// (1706.67/2, 960/2) interface units drawn at 70 %]. [design]
+pub fn interface_screen_open(menus: vanilla::TileMenus, game: &fnv_game::Game<'_>, paused: bool, main_menu_open: bool) -> bool {
+    interface_screen(menus) && (game.menu.is_some() || game.dialogue.is_some() || game.ui_prompt.is_some() || game.loading || paused || main_menu_open)
 }
 
 /// Write `screen()`'s traits for a window `window_width` x `window_height` (logical
@@ -1486,6 +1509,42 @@ mod tests {
         // A line 2 pixels thick: 2 × 960/720 units.
         assert_eq!(ui.get_float("M/Box/_thick"), Some(2.0 * 960.0 / 720.0));
         assert_eq!(screen_size(1280.0, 720.0).1, 960.0);
+    }
+
+    /// The switches only say which menus draw from their files at all; `screen()` is in
+    /// interface units only while one of them is up. Left as the switches alone, a mod HUD
+    /// tile that centres itself by `screen()` landed at the UI scale of the view's middle
+    /// through play (JAM's JDC crosshair at 35 % of a 70 % HUD).
+    #[test]
+    fn interface_units_are_for_an_open_menu_not_for_the_switches_alone() {
+        use vanilla::TileMenus;
+        let mut state = ScriptState::over_no_plugins();
+        let game = &mut state.rt.as_mut().unwrap().game;
+        // The default Pip-Boy switches are on (and Container/Barter/Dialog are auto-enabled
+        // when a mod replaces them): playing, with no menu open, is the HUD's own view.
+        let defaults = vanilla::TileMenus { stats: true, inventory: true, map: true, container: true, barter: true, dialog: true, ..Default::default() };
+        assert!(interface_screen(defaults));
+        assert!(!interface_screen_open(defaults, game, false, false), "playing: no menu up, the HUD's units");
+        // A menu that draws from its file is up: interface units, as before.
+        game.menu = Some(fnv_game::game::menus::CONTAINER);
+        assert!(interface_screen_open(defaults, game, false, false));
+        game.menu = Some(fnv_game::game::menus::INVENTORY);
+        assert!(interface_screen_open(defaults, game, false, false), "a Pip-Boy page is a menu too");
+        game.menu = None;
+        // The quantity prompt, a load, the pause menu and the main menu are menus too.
+        game.ui_prompt = Some(fnv_game::game::menus::QUANTITY);
+        assert!(interface_screen_open(defaults, game, false, false));
+        game.ui_prompt = None;
+        game.loading = true;
+        assert!(interface_screen_open(defaults, game, false, false));
+        game.loading = false;
+        assert!(interface_screen_open(defaults, game, true, false));
+        assert!(interface_screen_open(defaults, game, false, true));
+        assert!(!interface_screen_open(defaults, game, false, false));
+        // No switch on: never interface units, menu or not.
+        game.menu = Some(fnv_game::game::menus::CONTAINER);
+        assert!(!interface_screen_open(TileMenus::default(), game, false, false));
+        assert!(!interface_screen_open(TileMenus { hud: true, ..Default::default() }, game, true, true));
     }
 }
 
