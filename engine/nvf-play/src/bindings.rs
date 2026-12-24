@@ -200,6 +200,12 @@ pub enum Control {
     /// Open and close the visual preset editor (`nvforever::preset_editor`), unbound until
     /// the player binds it [design].
     VisualPresetEditor,
+    /// Local NVF bridge: B42 Inspect's weapon condition check (holds its P scancode);
+    /// unbound by default, rebindable / chordable in Controls.
+    InspectWeapon,
+    /// Local NVF bridge: B42 Inspect's ammo check (holds its O scancode); unbound by
+    /// default, rebindable / chordable in Controls.
+    InspectAmmo,
     /// Open and close the console (the original's ` key; Stewie's Tweaks iConsoleKey), a
     /// binding like any other [design: owner 2026-11-16: "make the console hotkey and
     /// screenshot hotkey a normal rebindable key"].
@@ -229,7 +235,7 @@ pub enum Control {
 /// opens it meanwhile) [design, #3634: the maintainer's decision]; Vanity Camera on Z, Grab's
 /// key, with no controller button (module notes) [design, #6536: the owner's choice of key];
 /// co-op Chat on Y, free in the original's key layout, rebindable [design, #8124].
-pub const GAME_CONTROLS: [(Control, &str, u32); 74] = [
+pub const GAME_CONTROLS: [(Control, &str, u32); 76] = [
 
     (Control::Forward, "Forward", 0x0011FF13),
     (Control::Back, "Back", 0x001FFF14),
@@ -304,6 +310,10 @@ pub const GAME_CONTROLS: [(Control, &str, u32); 74] = [
     (Control::Chat, "Chat", 0x0015FFFF),
     (Control::ToggleVisualPreset, "Toggle Visual Preset", 0xFFFFFFFF),
     (Control::VisualPresetEditor, "Visual Preset Editor", 0xFFFFFFFF),
+    // Local NVF bridge: B42 Inspect's two keys as controls (unbound by default; bind
+    // them under Controls or in the [Controller]/[Controls] lines of the INI).
+    (Control::InspectWeapon, "Inspect Weapon", 0xFFFFFFFF),
+    (Control::InspectAmmo, "Inspect Ammo", 0xFFFFFFFF),
     // Bound by default, as before they were bindings (the keys as the INI codes them).
     (Control::Console, "Console", 0x0029FFFF),
     (Control::Screenshot, "Screenshot", 0x0058FFFF),
@@ -1022,6 +1032,8 @@ pub fn label(c: Control) -> &'static str {
         Chat => "Chat",
         ToggleVisualPreset => "Toggle Visual Preset",
         VisualPresetEditor => "Visual Preset Editor",
+        InspectWeapon => "Inspect Weapon",
+        InspectAmmo => "Inspect Ammo",
         Console => "Console",
         Screenshot => "Screenshot",
         Accept => "Accept",

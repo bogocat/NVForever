@@ -301,6 +301,21 @@ fn script_input(
     input.held = action_keys.get_pressed()
         .filter(|&&k| !console.as_ref().is_some_and(|c| c.captures_key(k)))
         .filter_map(|&k| key_code(k)).chain(action_mouse.get_pressed().filter_map(|&b| mouse_code(b))).collect();
+    // Local NVF bridge: the Inspect Weapon / Inspect Ammo controls hold B42 Inspect's
+    // keyboard scancodes while pressed (P=25 condition, O=24 ammo). They bind through the
+    // normal Controls page, controller chords/holds/double-taps included.
+    if let Some(b) = bindings.as_deref() {
+        for (ctrl, code) in [(Control::InspectWeapon, 25u16), (Control::InspectAmmo, 24u16)] {
+            let bind = b.get(ctrl);
+            let key = bind.key.is_some_and(|k| action_keys.pressed(k));
+            let mouse = bind.mouse.is_some_and(|m| action_mouse.pressed(m));
+            let pad = b.device == crate::bindings::InputDevice::Controller
+                && crate::bindings::pad_control_held(b, ctrl, resolver.as_deref(), &pads, sticks.as_deref());
+            if key || mouse || pad {
+                input.held.insert(code);
+            }
+        }
+    }
     drop((action_keys, action_mouse));
     // 264/265 are the documented up/down wheel codes. Rebuilding held each frame
     // releases a direction immediately when that frame has no matching message.
@@ -1218,6 +1233,34 @@ mod pad_trigger_event_tests {
         app.update();
         assert!(app.world().resource::<MenuPadButtons>().0.is_empty());
         assert_eq!(trigger_getter(&mut app, "getlefttrigger"), 1.0);
+    }
+
+    /// Local NVF bridge: the Inspect Weapon / Inspect Ammo controls hold B42 Inspect's
+    /// P (25) and O (24) scancodes while pressed, through the normal Controls bindings.
+    #[test]
+    fn inspect_controls_hold_b42_inspect_scancodes() {
+        let mut app = setup_app(false);
+        {
+            let mut b = app.world_mut().resource_mut::<Bindings>();
+            b.set(Control::InspectWeapon, Binding { key: Some(KeyCode::KeyP), mouse: None });
+            b.set(Control::InspectAmmo, Binding { key: Some(KeyCode::KeyO), mouse: None });
+        }
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyP);
+        app.update();
+        let held = |app: &App| app.world().resource::<ScriptState>().rt.as_ref().unwrap().game.input.held.clone();
+        let h = held(&app);
+        assert!(h.contains(&25), "Inspect Weapon holds DIK_P 25: {h:?}");
+        assert!(!h.contains(&24), "Inspect Ammo stays up: {h:?}");
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(KeyCode::KeyP);
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyO);
+        app.update();
+        let h = held(&app);
+        assert!(h.contains(&24), "Inspect Ammo holds DIK_O 24: {h:?}");
+        assert!(!h.contains(&25), "Inspect Weapon is let go: {h:?}");
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(KeyCode::KeyO);
+        app.update();
+        let h = held(&app);
+        assert!(!h.contains(&24) && !h.contains(&25), "both let go: {h:?}");
     }
 
     #[test]
