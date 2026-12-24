@@ -1163,7 +1163,19 @@ pub(crate) fn hud_info_suppressed(ui: &fnv_ui::Ui) -> bool {
 pub(crate) fn hud_reticle_suppressed(ui: &fnv_ui::Ui, engine_zero: bool) -> bool {
     let Some(root) = ui.find_tile("HUDMainMenu") else { return false };
     let Some(reticle) = ui.find_child_path(root, "ReticleCenter") else { return false };
-    tile_hidden_or_offscreen(ui, root, reticle, 63.0, 75.0, !engine_zero)
+    if tile_hidden_or_offscreen(ui, root, reticle, 63.0, 75.0, !engine_zero) {
+        return true;
+    }
+    // A crosshair mod hides the vanilla crosshair's *picture*, the copy
+    // `ReticleCenter/reticle_center` (`fnv_game::ui_hud::copies`), not the centre rect:
+    // JAM's Just Dynamic Crosshair sets its `visible` 0 while its own crosshair shows
+    // [observed: the JDC script's `hudmainmenu\reticlecenter\reticle_center\visible` 0]
+    // [hypothesis: other crosshair replacers hide it the same way]. The hand-built
+    // crosshair obeys it as it does the rect's hide (#6842) [design].
+    // `engine_zero` leaves the picture's `visible` in: the engine writes 0 only on the
+    // centre rect while aiming (`fnv_game::ui_hud::write`), never on the picture, so a 0
+    // here is a mod's at any time.
+    ui.find_child_path(reticle, "reticle_center").is_some_and(|picture| tile_hidden_or_offscreen(ui, root, picture, 64.0, 64.0, true))
 }
 
 #[cfg(test)]
@@ -1532,6 +1544,48 @@ mod tests {
         ui.set_trait(reticle, "alpha", fnv_ui::Value::Num(255.0));
         ui.set_trait(reticle, "x", fnv_ui::Value::Num(-5000.0));
         assert!(hud_reticle_suppressed(&ui, true));
+    }
+
+    /// A crosshair mod replaces the vanilla crosshair by hiding its picture, the copy
+    /// `ReticleCenter/reticle_center`, not the centre rect: JAM's JDC sets its `visible` 0
+    /// while its own crosshair shows. The hand-built crosshair obeys that hide too, so
+    /// only one crosshair draws.
+    #[test]
+    fn a_mod_hiding_the_crosshairs_picture_hides_the_hand_built_crosshair() {
+        let mut ui = fnv_ui::Ui::new();
+        ui.set_trait(ui.screen(), "width", fnv_ui::Value::Num(1280.0));
+        ui.set_trait(ui.screen(), "height", fnv_ui::Value::Num(720.0));
+        let src = fnv_ui::MemSource::default().with(
+            "menus/hud.xml",
+            r#"<menu name="HUDMainMenu"><visible>1</visible>
+                <rect name="ReticleCenter"><width>63</width><height>75</height>
+                    <image name="reticle_center"><width>64</width><height>64</height><filename>a.dds</filename></image>
+                </rect>
+            </menu>"#,
+        );
+        ui.load_menu(&src, "menus/hud.xml").unwrap();
+        ui.update();
+        // Vanilla: the picture shows, the hand-built crosshair draws.
+        assert!(!hud_reticle_suppressed(&ui, false));
+        // A script hides the picture (JDC: `HUDMainMenu\ReticleCenter\reticle_center\visible` 0).
+        let picture = ui.find_tile("HUDMainMenu/ReticleCenter/reticle_center").unwrap();
+        ui.set_trait(picture, "visible", fnv_ui::Value::Num(0.0));
+        ui.update();
+        assert!(hud_reticle_suppressed(&ui, false));
+        // While aiming (`engine_zero`): the engine's own 0 on the centre rect is not a
+        // mod's hide, but the mod's hide of the picture still counts.
+        assert!(hud_reticle_suppressed(&ui, true));
+        ui.set_trait(picture, "visible", fnv_ui::Value::Num(1.0));
+        ui.update();
+        assert!(!hud_reticle_suppressed(&ui, false));
+        // Alpha 0 or moved offscreen count as well, as on the centre rect.
+        ui.set_trait(picture, "alpha", fnv_ui::Value::Num(0.0));
+        ui.update();
+        assert!(hud_reticle_suppressed(&ui, false));
+        ui.set_trait(picture, "alpha", fnv_ui::Value::Num(255.0));
+        ui.set_trait(picture, "x", fnv_ui::Value::Num(-5000.0));
+        ui.update();
+        assert!(hud_reticle_suppressed(&ui, false));
     }
 }
 
